@@ -1,3 +1,4 @@
+import { createGoogle } from '@ai-sdk/google'
 import { generateText, Output, type LanguageModel } from 'ai'
 import { z } from 'zod'
 import { baseDishName, dishes, restaurants } from './data'
@@ -10,8 +11,15 @@ import {
 } from './genie'
 import { ALLERGENS, CITIES, CUISINES, DIETS, type Allergen, type City, type Cuisine, type Diet } from './types'
 
-/** AI Gateway model id. Override with GENIE_MODEL if you want a different Gateway model. */
-const GENIE_MODEL = process.env.GENIE_MODEL?.trim() || 'google/gemini-3.5-flash-lite'
+/** Gemini API model id. Override with GENIE_MODEL if you want a different Gemini model. */
+const GENIE_MODEL = process.env.GENIE_MODEL?.trim() || 'gemini-3.5-flash-lite'
+
+/** Calls the Gemini API directly with GEMINI_API_KEY; no AI Gateway involved. */
+export function genieModel(): LanguageModel {
+  const apiKey = process.env.GEMINI_API_KEY?.trim() || process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim()
+  if (!apiKey) throw new Error('GEMINI_API_KEY is not configured')
+  return createGoogle({ apiKey })(GENIE_MODEL)
+}
 
 const DISH_CATALOG = [...new Set(dishes.map((dish) => baseDishName(dish.name)))].sort()
 const RESTAURANT_CATALOG = restaurants.map(
@@ -65,7 +73,7 @@ function buildPrompt(request: GenieRequest): string {
 }
 
 /**
- * Plain strings and numbers keep the JSON schema portable across Gateway providers.
+ * Plain strings and numbers keep the JSON schema portable across Gemini models.
  * Every field is allowlisted or clamped in normalizeIntent before the engine sees it.
  */
 const intentSchema = z.object({
@@ -163,7 +171,7 @@ export function normalizeIntent(raw: RawIntent): GenieIntent {
 
 export async function interpretGenieMessage(
   request: GenieRequest,
-  model: LanguageModel = GENIE_MODEL,
+  model: LanguageModel = genieModel(),
 ): Promise<GenieIntent> {
   const { output } = await generateText({
     model,
@@ -191,7 +199,7 @@ export interface GenieAnswer {
  * what is safe, open, affordable and deliverable. If the model call fails for any reason, the
  * rule-based parser takes over so the chat keeps working.
  */
-export async function answerGenie(request: GenieRequest, model: LanguageModel = GENIE_MODEL): Promise<GenieAnswer> {
+export async function answerGenie(request: GenieRequest, model: LanguageModel = genieModel()): Promise<GenieAnswer> {
   try {
     const intent = await interpretGenieMessage(request, model)
     return { response: runGenie({ ...request, intent }), engine: 'ai' }

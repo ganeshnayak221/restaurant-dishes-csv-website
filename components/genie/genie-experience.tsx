@@ -383,7 +383,7 @@ export function GenieExperience({
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">Genie</p>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface/60 px-2.5 py-1 text-[11px] text-muted-foreground">
             <Sparkles className="size-3 text-primary" aria-hidden />
-            {engine === 'rules' ? 'Rules engine · AI fallback' : 'AI-powered via Vercel AI Gateway'}
+            {engine === 'rules' ? 'Rules engine · AI fallback' : 'AI-powered via Gemini API'}
           </span>
         </div>
         <div className="flex flex-wrap items-end justify-between gap-4">
