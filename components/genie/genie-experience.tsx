@@ -46,7 +46,8 @@ function Welcome({ starters, onPick, disabled }: { starters: Starter[]; onPick: 
       <div className="max-w-md">
         <p className="font-display text-2xl sm:text-3xl">What are you hungry for?</p>
         <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-          Write it like a text message. Add a budget, a time limit, an allergy — whatever matters tonight.
+          Just talk to Genie like you would text a friend. Ask for a dish, a budget, a kitchen — or simply what&apos;s
+          good tonight.
         </p>
       </div>
       <ul className="grid w-full max-w-xl gap-2 sm:grid-cols-2">
@@ -341,12 +342,18 @@ export function GenieExperience({
           restaurantId: lastPick.restaurant.id,
         }
       : undefined
+    const history = turns
+      .flatMap((turn) => [
+        { role: 'user', content: turn.query },
+        { role: 'assistant', content: turn.response.reply },
+      ])
+      .slice(-12)
 
     try {
       const response = await fetch('/api/genie', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: text, preferences, context }),
+        body: JSON.stringify({ message: text, preferences, context, history }),
       })
       if (!response.ok) {
         const payload = (await response.json().catch(() => null)) as { error?: string } | null
@@ -388,11 +395,11 @@ export function GenieExperience({
         </div>
         <div className="flex flex-wrap items-end justify-between gap-4">
           <h1 className="max-w-2xl text-balance text-4xl sm:text-5xl">
-            Describe the meal. Genie handles the rules.
+            Talk to Genie like a friend.
           </h1>
           <p className="max-w-sm text-sm leading-relaxed text-muted-foreground">
-            One sentence in. Genie pulls out cuisine, dish, heat, budget, delivery window, quantity, diet and
-            allergens — then checks the real menus.
+            Ask anything — what&apos;s open, the best-rated biryani in Pune, or dinner under ₹300. Genie reads all 120
+            kitchens and 3,000 dishes live, and still follows your rules.
           </p>
         </div>
       </header>
@@ -448,7 +455,7 @@ export function GenieExperience({
                 onKeyDown={onKeyDown}
                 rows={1}
                 maxLength={400}
-                placeholder="e.g. a light Jain lunch under ₹300"
+                placeholder="e.g. what's open right now? or a light Jain lunch under ₹300"
                 className="max-h-32 min-h-11 flex-1 resize-none bg-transparent py-2.5 text-sm leading-relaxed outline-none placeholder:text-muted-foreground"
               />
               <button
@@ -508,16 +515,17 @@ export function GenieExperience({
 
           <div className="flex flex-col gap-3 rounded-3xl border border-border bg-surface/50 p-5 text-sm">
             <h2 className="font-sans text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-              What Genie understands
+              What you can ask
             </h2>
             <ul className="flex flex-col gap-2 text-muted-foreground">
+              <li><span className="text-foreground">Menus</span> — “does Sweet House 6 have anything under ₹150?”</li>
+              <li><span className="text-foreground">Kitchens</span> — open now, hours, ratings, delivery time</li>
               <li><span className="text-foreground">Diet</span> — vegetarian, eggetarian, Jain</li>
               <li><span className="text-foreground">Allergens</span> — “no peanuts”, “dairy-free”, “allergic to soy”</li>
               <li><span className="text-foreground">Budget</span> — “under ₹300”</li>
               <li><span className="text-foreground">Timing</span> — “in 30 minutes”</li>
               <li><span className="text-foreground">Heat</span> — “spicy”, “mild”, “light”</li>
-              <li><span className="text-foreground">Quantity</span> — “for two”, “order 10 …”</li>
-              <li><span className="text-foreground">Kitchens</span> — “from Spice House 7”</li>
+              <li><span className="text-foreground">Follow-ups</span> — “make it two”, “something cheaper”</li>
             </ul>
           </div>
         </aside>

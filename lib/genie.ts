@@ -40,11 +40,18 @@ export interface GenieIntent {
 
 export type GenieEngine = 'ai' | 'rules'
 
+/** One earlier message in the chat thread, oldest first. */
+export interface GenieHistoryTurn {
+  role: 'user' | 'assistant'
+  content: string
+}
+
 export interface GenieRequest {
   message: string
   preferences: Preferences
   context?: GenieContext
   intent?: GenieIntent
+  history?: GenieHistoryTurn[]
 }
 
 export type ChipTone = 'city' | 'diet' | 'allergen' | 'budget' | 'eta' | 'spice' | 'cuisine' | 'dish' | 'quantity'
@@ -472,23 +479,26 @@ export function runGenie(request: GenieRequest, now: Date = new Date()): GenieRe
     return item.dish.rating * 10 + item.restaurant.rating * 4 - item.eta * 0.05 - item.dish.price * 0.004
   }
 
-  function buildPick(items: PoolItem[], qty: number): GeniePick | null {
+  function buildPick(items: PoolItem[], qty: number, totalCap?: number): GeniePick | null {
     if (!items.length) return null
     const ranked = [...items].sort((a, b) => score(b) - score(a))
     const primary = ranked[0]
     const seenNames = new Set([baseDishName(primary.dish.name)])
     const sameKitchen: PoolItem[] = []
+    let total = primary.view.price * qty
     for (const item of ranked) {
       if (item.restaurant.id !== primary.restaurant.id) continue
       const base = baseDishName(item.dish.name)
       if (seenNames.has(base)) continue
+      // Extras must never push the order past the diner's budget.
+      if (totalCap !== undefined && total + item.view.price > totalCap) continue
       seenNames.add(base)
       sameKitchen.push(item)
+      total += item.view.price
       if (sameKitchen.length === 2) break
     }
     const chosen = [primary, ...sameKitchen]
     const dishViews = chosen.map((item) => item.view)
-    const total = chosen.reduce((sum, item, index) => sum + item.view.price * (index === 0 ? qty : 1), 0)
     const etaMinutes = Math.max(...dishViews.map((view) => view.etaMinutes))
     return {
       restaurant: restaurantView(primary.restaurant, minutes),
@@ -599,7 +609,8 @@ export function runGenie(request: GenieRequest, now: Date = new Date()): GenieRe
   })
 
   if (pool.length) {
-    const pick = buildPick(pool, quantity)!
+    const budgetCap = parsed.budget !== undefined ? parsed.budget * quantity : undefined
+    const pick = buildPick(pool, quantity, budgetCap)!
     const alsoConsider = otherKitchens(pool, pick.restaurant.id)
     const primary = pick.dishes[0]
 
@@ -721,10 +732,13 @@ export function runGenie(request: GenieRequest, now: Date = new Date()): GenieRe
     (requestedAll.length ? (requestedAll[0].restaurant.cuisine as Cuisine) : undefined) ??
     (restaurant ? (restaurant.cuisine as Cuisine) : undefined)
 
-  let alternativePool = preferredCuisine ? collect(openInCity, { cuisine: preferredCuisine }) : []
+  const altLimits = { budget: parsed.budget, etaMax: parsed.etaMax }
+  let alternativePool = preferredCuisine ? collect(openInCity, { cuisine: preferredCuisine, ...altLimits }) : []
+  if (!alternativePool.length) alternativePool = collect(openInCity, { ...altLimits })
+  if (!alternativePool.length) alternativePool = preferredCuisine ? collect(openInCity, { cuisine: preferredCuisine }) : []
   if (!alternativePool.length) alternativePool = collect(openInCity, {})
 
-  const pick = buildPick(alternativePool, 1)
+  const pick = buildPick(alternativePool, 1, parsed.budget)
   const alsoConsider = pick ? otherKitchens(alternativePool, pick.restaurant.id) : []
 
   const reply = pick
@@ -734,15 +748,15 @@ export function runGenie(request: GenieRequest, now: Date = new Date()): GenieRe
   return { reply, chips, clarify: null, blocked, pick, alsoConsider }
 }
 
-/** Static starter prompts that map to the dataset's sample intents. */
+/** Starter prompts: a mix of full orders, catalogue questions and plain chat. */
 export const GENIE_STARTERS: { label: string; prompt: string }[] = [
   {
     label: 'Spicy, under ₹300, 30 min',
     prompt: 'Order something spicy under 300 that arrives in 30 minutes, no peanuts. I am vegetarian.',
   },
-  { label: 'Light Jain lunch', prompt: 'Get me a light jain lunch' },
   { label: 'Chicken biryani for two', prompt: 'Chicken biryani for two' },
-  { label: 'Veg dinner, no dairy, under ₹350', prompt: 'A vegetarian dinner without dairy under 350' },
+  { label: 'Best rated biryani in Pune', prompt: 'Which kitchen has the best rated biryani in Pune?' },
+  { label: 'What is open right now?', prompt: 'What is open right now? Got anything good?' },
   { label: 'A dessert under ₹150', prompt: 'A dessert under 150' },
-  { label: 'Chinese, allergic to soy', prompt: 'Chinese food, I am allergic to soy' },
+  { label: 'What can you do?', prompt: 'Hi! Who are you and what can you help me with?' },
 ]

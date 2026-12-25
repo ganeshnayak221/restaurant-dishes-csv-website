@@ -1,10 +1,25 @@
 import { NextResponse } from 'next/server'
 import { answerGenie } from '@/lib/genie-ai'
-import type { GenieContext } from '@/lib/genie'
+import type { GenieContext, GenieHistoryTurn } from '@/lib/genie'
 import { sanitizePreferences } from '@/lib/preferences'
 import { checkRateLimit } from '@/lib/rate-limit'
 
 const MAX_MESSAGE_LENGTH = 400
+const MAX_HISTORY_TURNS = 12
+const MAX_HISTORY_LENGTH = 600
+
+function sanitizeHistory(input: unknown): GenieHistoryTurn[] {
+  if (!Array.isArray(input)) return []
+  const turns: GenieHistoryTurn[] = []
+  for (const entry of input.slice(-MAX_HISTORY_TURNS)) {
+    if (!entry || typeof entry !== 'object') continue
+    const { role, content } = entry as Record<string, unknown>
+    if ((role !== 'user' && role !== 'assistant') || typeof content !== 'string') continue
+    const text = content.trim().slice(0, MAX_HISTORY_LENGTH)
+    if (text) turns.push({ role, content: text })
+  }
+  return turns
+}
 
 function clientKey(request: Request): string {
   const forwarded = request.headers.get('x-forwarded-for')
@@ -49,10 +64,13 @@ export async function POST(request: Request) {
     context.restaurantId = rawContext.restaurantId
   }
 
+  const history = sanitizeHistory(payload.history)
+
   const { response, engine } = await answerGenie({
     message,
     preferences,
     context: Object.keys(context).length ? context : undefined,
+    history: history.length ? history : undefined,
   })
   return NextResponse.json({ ...response, engine })
 }

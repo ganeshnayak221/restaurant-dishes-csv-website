@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic'
 export const metadata: Metadata = {
   title: 'Genie',
   description:
-    'Describe your craving in one line. Genie uses AI to read your request, checks 3,000 dishes against your diet, allergens, budget and delivery time, then proposes a safe plate.',
+    "Chat with Genie about any craving, dish or kitchen. It searches 120 kitchens and 3,000 dishes live, checks your diet, allergens, budget and delivery time, then suggests a safe plate.",
 }
 
 interface PageProps {
