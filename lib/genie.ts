@@ -24,10 +24,27 @@ export interface GenieContext {
   restaurantId?: string
 }
 
+/** Structured intent produced by the AI interpreter. Every field is validated before it reaches the engine. */
+export interface GenieIntent {
+  city: City | null
+  cuisine: Cuisine | null
+  dishTerm: string | null
+  restaurantId: string | null
+  diet: Diet | null
+  avoid: Allergen[]
+  budget: number | null
+  etaMax: number | null
+  heat: 'spicy' | 'mild' | 'light' | null
+  quantity: number | null
+}
+
+export type GenieEngine = 'ai' | 'rules'
+
 export interface GenieRequest {
   message: string
   preferences: Preferences
   context?: GenieContext
+  intent?: GenieIntent
 }
 
 export type ChipTone = 'city' | 'diet' | 'allergen' | 'budget' | 'eta' | 'spice' | 'cuisine' | 'dish' | 'quantity'
@@ -65,6 +82,7 @@ export interface GenieResponse {
   blocked: GenieBlocked | null
   pick: GeniePick | null
   alsoConsider: RestaurantView[]
+  engine?: GenieEngine
 }
 
 interface ParsedMessage {
@@ -297,6 +315,26 @@ function parseMessage(lower: string, city: City): ParsedMessage {
   }
 }
 
+function parsedFromIntent(intent: GenieIntent): ParsedMessage {
+  const restaurant = intent.restaurantId
+    ? restaurants.find((item) => item.id === intent.restaurantId)
+    : undefined
+  return {
+    city: intent.city ?? undefined,
+    cuisine: intent.cuisine ?? undefined,
+    dishTerm: intent.dishTerm ?? undefined,
+    restaurant,
+    diet: intent.diet ?? undefined,
+    avoid: intent.avoid,
+    budget: intent.budget ?? undefined,
+    etaMax: intent.etaMax ?? undefined,
+    spicy: intent.heat === 'spicy',
+    mild: intent.heat === 'mild' || intent.heat === 'light',
+    light: intent.heat === 'light',
+    quantity: intent.quantity ?? undefined,
+  }
+}
+
 function uniqueReasons(menu: Dish[], rules: Pick<Preferences, 'diet' | 'allergens'>): string[] {
   return [...new Set(menu.flatMap((dish) => checkFacts(dishFacts(dish), rules).reasons))]
 }
@@ -339,7 +377,7 @@ export function runGenie(request: GenieRequest, now: Date = new Date()): GenieRe
   const lower = message.toLowerCase()
   const minutes = istMinutesNow(now)
   const prefs = request.preferences
-  const parsed = parseMessage(lower, prefs.city)
+  const parsed = request.intent ? parsedFromIntent(request.intent) : parseMessage(lower, prefs.city)
   const context = request.context
 
   let city: City = parsed.city ?? prefs.city

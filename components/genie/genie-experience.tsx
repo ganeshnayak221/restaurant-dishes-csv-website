@@ -374,10 +374,18 @@ export function GenieExperience({
     void send(draft)
   }
 
+  const engine = turns[turns.length - 1]?.response.engine ?? 'ai'
+
   return (
     <div className="mx-auto w-full max-w-7xl px-4 pb-10 pt-8 sm:px-6 lg:px-8">
       <header className="flex flex-col gap-4">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">Genie</p>
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">Genie</p>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface/60 px-2.5 py-1 text-[11px] text-muted-foreground">
+            <Sparkles className="size-3 text-primary" aria-hidden />
+            {engine === 'rules' ? 'Rules engine · AI fallback' : 'AI-powered via Vercel AI Gateway'}
+          </span>
+        </div>
         <div className="flex flex-wrap items-end justify-between gap-4">
           <h1 className="max-w-2xl text-balance text-4xl sm:text-5xl">
             Describe the meal. Genie handles the rules.

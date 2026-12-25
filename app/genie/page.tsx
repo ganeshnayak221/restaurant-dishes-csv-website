@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { GenieExperience } from '@/components/genie/genie-experience'
-import { GENIE_STARTERS, runGenie, type GenieResponse } from '@/lib/genie'
+import { GENIE_STARTERS, type GenieResponse } from '@/lib/genie'
+import { answerGenie } from '@/lib/genie-ai'
 import { DEFAULT_PREFERENCES, preferencesFromParams } from '@/lib/preferences'
 import type { Preferences } from '@/lib/types'
 
@@ -9,7 +10,7 @@ export const dynamic = 'force-dynamic'
 export const metadata: Metadata = {
   title: 'Genie',
   description:
-    'Describe your craving in one line. Genie reads 3,000 dishes against your diet, allergens, budget and delivery time, then proposes a safe plate.',
+    'Describe your craving in one line. Genie uses AI to read your request, checks 3,000 dishes against your diet, allergens, budget and delivery time, then proposes a safe plate.',
 }
 
 interface PageProps {
@@ -25,7 +26,8 @@ export default async function GeniePage({ searchParams }: PageProps) {
   const urlPreferences: Preferences | null = hasPreferenceParams ? preferencesFromParams(params) : null
   const preferences = urlPreferences ?? DEFAULT_PREFERENCES
 
-  const initialResponse: GenieResponse | null = initialQuery ? runGenie({ message: initialQuery, preferences }) : null
+  const initial = initialQuery ? await answerGenie({ message: initialQuery, preferences }) : null
+  const initialResponse: GenieResponse | null = initial ? { ...initial.response, engine: initial.engine } : null
 
   return (
     <GenieExperience
