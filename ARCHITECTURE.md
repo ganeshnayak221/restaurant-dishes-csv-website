@@ -1,154 +1,191 @@
+# Twiggy Genie — Architecture
 
-# Twiggy Genie – System Architecture
+## 1. Overview
 
-## 1. System Overview
+Twiggy Genie is a Next.js food-discovery application. A user browses restaurant menus or describes a craving in the Genie chat. The server can use Google Gemini to interpret the request and choose structured application tools. Every recommendation is then evaluated by the deterministic Genie engine against the local catalogue and the diner's dietary/allergen preferences.
 
-Twiggy Genie is a conversational food-ordering application that connects a chat interface with restaurant menu data and MCP-based tools.
+The current implementation is catalogue-backed. It does not connect to restaurant ordering providers, process payments, or confirm real-world orders.
 
-## 2. Architecture Diagram
+## 2. System architecture
 
-```mermaid
+~~~mermaid
 flowchart TD
-    A[User] --> B[Chat Interface]
-    B --> C[Application Backend]
-    C --> D[AI Model / API]
-    D --> E[MCP Tool Layer]
-    E --> F[Restaurant Search]
-    E --> G[Dish Search]
-    E --> H[Cart Management]
-    E --> I[Order Preview]
-    F --> J[Restaurant Data]
-    G --> K[Dish Data]
-    H --> L[Cart State]
-    I --> L
-    J --> M[CSV / JSON Data]
-    K --> M
-```
+    U[User] --> UI[Next.js / React UI]
+    UI -->|POST /api/genie| API[Next.js Route Handler]
+    API --> VALID[Input and preference validation]
+    VALID --> AI[Google Gemini via Vercel AI SDK]
+    AI --> TOOLS[AI SDK tools]
+    TOOLS --> REC[recommend_meal]
+    TOOLS --> DISH[search_dishes]
+    TOOLS --> KITCHEN[list_kitchens]
+    TOOLS --> MENU[get_menu]
+    REC --> ENGINE[Deterministic Genie engine]
+    DISH --> CATALOG[Catalogue query functions]
+    KITCHEN --> CATALOG
+    MENU --> CATALOG
+    ENGINE --> DATA[(Local JSON catalogue)]
+    CATALOG --> DATA
+    ENGINE --> SAFE[Diet / allergen / budget / ETA checks]
+    SAFE --> RESP[Structured response]
+    CATALOG --> RESP
+    RESP --> UI
+    AI -. model error .-> FALLBACK[Rule-based fallback]
+    FALLBACK --> ENGINE
+    UI --> CART[Cart and order preview UI]
+~~~
 
-This is a conceptual diagram. Adjust it to match the actual runtime flow.
+**Protocol clarification:** The four named operations are tools registered with the Vercel AI SDK in lib/genie-ai.ts. The repository does not currently include an MCP server or MCP SDK dependency. This diagram therefore shows AI SDK tool calling, not an MCP transport/server.
 
-## 3. Main Components
+## 3. Runtime components
 
 ### Frontend
-- Provides the conversational interface.
-- Displays restaurant and dish information.
-- Shows cart and order preview information.
-- Sends user requests to the application backend.
 
-### AI Layer
-- Interprets natural-language food requests.
-- Determines the appropriate tool or action.
-- Generates conversational responses.
+- Next.js App Router pages provide the home, restaurant listing/detail and Genie experiences.
+- React components render kitchen cards, menus, chat messages, recommendation cards, preferences and cart UI.
+- The chat client sends requests to POST /api/genie.
 
-### MCP Tool Layer
-The MCP integration provides structured operations for food discovery and ordering.
+### API boundary
 
-Document the exact tool names from the implementation:
-- Restaurant search: [Exact tool name]
-- Menu search: [Exact tool name]
-- Add to cart: [Exact tool name]
-- Order preview: [Exact tool name]
+File: app/api/genie/route.ts
 
-Do not rename the implemented tools.
+- Accepts POST requests.
+- Applies an IP-keyed rate limit.
+- Parses JSON and validates the message length (1–400 characters).
+- Sanitizes preferences using an allowlist.
+- Bounds follow-up context and chat history before passing them to the AI layer.
 
-### Data Layer
-The project uses restaurant and dish information stored in CSV and JSON files.
+### AI orchestration
 
-Data includes the information defined in the actual project schemas.
+File: lib/genie-ai.ts
 
-## 4. Data Model
+- Uses @ai-sdk/google with the Vercel AI SDK.
+- Reads GEMINI_API_KEY or GOOGLE_GENERATIVE_AI_API_KEY.
+- Uses GENIE_MODEL when supplied; otherwise uses the model ID configured in source.
+- Exposes the tools recommend_meal, search_dishes, list_kitchens and get_menu.
+- Validates and normalizes model-produced intent with Zod and allowlisted catalogue values.
+- Uses a rule-based fallback if the model call fails.
 
-Conceptual entities:
+### Deterministic recommendation engine
+
+File: lib/genie.ts
+
+The engine parses or accepts structured intent, applies the user's saved request preferences, filters candidate dishes, ranks eligible options, and constructs a structured response. It also handles clarification, blocked requests and alternatives.
+
+### Catalogue and safety layer
+
+- lib/data.ts imports data/restaurants.json and data/dishes.json, builds menu indexes and serializable views.
+- lib/genie-catalog.ts implements dish search, kitchen search and per-kitchen menu lookup.
+- lib/safety.ts contains diet/allergen fact checks.
+- lib/geo.ts estimates delivery time from preparation time and kitchen location.
+- lib/time.ts handles India-time/opening-hour calculations.
+
+## 4. Data model
+
+The primary catalogue records are defined in lib/types.ts.
 
 ### Restaurant
-- Restaurant ID
-- Restaurant name
-- Location
-- Available menu information
+
+| Field | Meaning |
+|---|---|
+| id | Kitchen identifier |
+| name | Kitchen name |
+| city | Service city |
+| cuisine | Cuisine category |
+| lat, lng | Kitchen coordinates used for ETA estimation |
+| rating | Kitchen rating |
+| open_hours, is_open | Opening schedule and availability flag |
+| price_band | Price category |
 
 ### Dish
-- Dish ID
-- Dish name
-- Restaurant ID
-- Price
-- Food category
-- Availability
 
-### Cart Item
-- Dish ID
-- Quantity
-- Price
+| Field | Meaning |
+|---|---|
+| id | Dish identifier |
+| restaurant_id | Parent kitchen identifier |
+| name | Dish name |
+| veg_type | veg, egg or nonveg |
+| jain_friendly | Jain suitability flag |
+| spice_level | Spice rating |
+| allergens | Allergen labels |
+| price | Listed price |
+| prep_minutes | Preparation-time estimate |
+| rating | Dish rating |
 
-Verify these fields against the actual CSV and JSON schemas.
+### Preferences
 
-## 5. Request Flow
+The request preference object contains a city, diet (nonveg, eggetarian, veg or jain) and an array of allergens to avoid.
 
-1. User sends a natural-language message.
-2. The application processes the message.
-3. The AI layer determines the requested action.
-4. The relevant MCP tool is invoked.
-5. The tool retrieves or updates the relevant data.
-6. The result is returned to the AI layer.
-7. The chat interface displays the response.
+### Recommendation response
 
-## 6. Technology Stack
+A recommendation contains the selected restaurant, one or more dish views, primary dish ID, quantity, calculated total, ETA estimate and a large-order flag. The API also returns chat text, chips, clarification/blocking details and alternative kitchens where applicable.
 
-Document the actual technologies used:
+## 5. Request flow
 
-- Frontend: [Actual framework]
-- Backend: [Actual backend]
-- AI Provider: [Actual provider]
-- Protocol: Model Context Protocol
-- Data Storage: CSV / JSON
-- Hosting: Vercel
+1. The user submits a chat message.
+2. The browser sends it to POST /api/genie.
+3. The route rate-limits the caller, validates the payload and sanitizes preferences/context/history.
+4. The AI orchestration layer sends the conversation to Gemini with the available tools.
+5. Gemini may call one or more catalogue/recommendation tools.
+6. recommend_meal invokes the deterministic Genie engine; the other tools query the same local catalogue with profile safety rules.
+7. The server returns a structured response to the chat UI.
+8. If the model call fails, the deterministic rule-based engine is used as a fallback.
 
-## 7. Design Trade-offs
+## 6. Tool contracts
 
-### CSV and JSON Data
-Advantages:
-- Simple to maintain.
-- Easy to inspect and modify.
-- Suitable for a prototype.
+The exact Vercel AI SDK tool identifiers in lib/genie-ai.ts are:
 
-Limitations:
-- Not ideal for concurrent writes.
-- Limited querying and transaction support.
+| Tool | Responsibility |
+|---|---|
+| recommend_meal | Validates intent and runs the recommendation engine |
+| search_dishes | Searches dishes using text, city, cuisine, diet, price, rating, spice, open and ETA filters |
+| list_kitchens | Searches kitchens using name/ID, city, cuisine, open state, rating and ETA |
+| get_menu | Retrieves one kitchen's menu with filters and profile safety rules |
 
-### MCP Integration
-Advantages:
-- Structured tool interactions.
-- Separates AI reasoning from application operations.
-- Supports reusable tools.
+These names should remain unchanged if external evaluation depends on them. They are AI SDK tools, not MCP server tools in the current codebase.
 
-### AI Integration
-Advantages:
-- Natural-language interaction.
-- Flexible food discovery.
+## 7. Design decisions and trade-offs
 
-Limitations:
-- API usage limits.
-- Response latency.
-- AI output requires validation.
+### Local JSON catalogue
 
-## 8. Security
+**Benefits:** Simple deployment, deterministic data, no database provisioning, easy local development.
 
-- Store API keys in environment variables.
-- Never expose secrets in frontend code.
-- Validate tool inputs.
-- Validate cart quantities and prices on the server.
-- Do not expose private credentials in Git history.
+**Trade-offs:** Updates require a code/data deployment; JSON files are not suitable for concurrent transactional writes or large dynamic catalogues.
 
-## 9. Deployment
+### Gemini plus deterministic rules
 
-The application is deployed using Vercel.
+**Benefits:** Natural-language interaction while keeping price, catalogue, diet and allergen decisions in application code. The fallback keeps basic recommendations available when the model is unavailable.
 
-Live URL:
-https://restaurant-dishes-csv-website.vercel.app/
+**Trade-offs:** Gemini calls add latency and require an API key/quota. Intent normalization and deterministic checks are still necessary; model output is not treated as trusted data.
 
-## 10. Future Improvements
+### ETA estimation
 
-- Persistent database.
-- User authentication.
-- Real restaurant integrations.
-- Order tracking.
-- Improved recommendation system.
+The app estimates delivery time from dish preparation time and kitchen/city coordinates. This is an estimate, not a live courier or restaurant delivery integration.
+
+## 8. Security and validation
+
+- Keep Gemini credentials in server environment variables.
+- Do not expose API keys to client-side code or commit real credentials.
+- Validate model intent against known cities, cuisines, diets, allergens and kitchen IDs.
+- Sanitize request preferences and bound message/history/context sizes.
+- Apply rate limiting at the API route.
+- Apply diet/allergen checks in catalogue/recommendation code, not only in prompt instructions.
+- Treat catalogue descriptions and user-provided text as untrusted input.
+
+## 9. Local development and deployment
+
+- Package manager: pnpm.
+- Development: pnpm dev.
+- Production build: pnpm build.
+- Production start: pnpm start.
+- Hosting: Vercel.
+- Required AI configuration: GEMINI_API_KEY or GOOGLE_GENERATIVE_AI_API_KEY; optional GENIE_MODEL.
+
+Live application: https://restaurant-dishes-csv-website.vercel.app/
+
+## 10. Current limitations / future work
+
+- Add an actual MCP server and MCP transport if MCP interoperability is a submission requirement.
+- Add persistent storage if carts/orders must survive sessions or support concurrent users.
+- Integrate real restaurant ordering, payment and order-status providers before claiming real order placement.
+- Add automated unit/integration tests and CI checks.
+- Add observability and a production-grade shared rate limiter if scaling beyond a single server instance.
