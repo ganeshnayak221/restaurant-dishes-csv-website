@@ -12,7 +12,7 @@ import {
 import { ALLERGENS, CITIES, CUISINES, DIETS, type Allergen, type City, type Cuisine, type Diet } from './types'
 
 /** Gemini API model id. Override with GENIE_MODEL if you want a different Gemini model. */
-const GENIE_MODEL = process.env.GENIE_MODEL?.trim() || 'gemini-3.5-flash-lite'
+const GENIE_MODEL = process.env.GENIE_MODEL?.trim() || 'gemini-3.5-flash'
 
 /** Calls the Gemini API directly with GEMINI_API_KEY; no AI Gateway involved. */
 export function genieModel(): LanguageModel {
@@ -184,7 +184,10 @@ export async function interpretGenieMessage(
     }),
     temperature: 0,
     maxOutputTokens: 500,
-    abortSignal: AbortSignal.timeout(15_000),
+    providerOptions: {
+      google: { thinkingConfig: { thinkingLevel: 'minimal' } },
+    },
+    abortSignal: AbortSignal.timeout(25_000),
   })
   return normalizeIntent(output)
 }
